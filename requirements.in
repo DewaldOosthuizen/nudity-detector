@@ -19,4 +19,4 @@ python-magic>=0.4.27,<1
 # Security fix: pin certifi to >= 2026.10.19 (first patched version for
 # multiple certifi CVE advisories; certifi is the TLS certificate bundle used
 # by requests and http.client).
-certifi>=2026.10.19,<2027
+certifi>=2026.11.20,<2027
