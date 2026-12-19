@@ -69,3 +69,24 @@ def test_ensure_helloz_nsfw_file_size_rejects_oversize_and_accepts_boundary(tmp_
     file_path.write_bytes(b'12345')
     with pytest.raises(ValueError, match=r'5 bytes.*4-byte limit'):
         constants.ensure_helloz_nsfw_file_size(file_path)
+
+
+@pytest.mark.parametrize(('value', 'expected'), [
+    ('invalid', constants.HELLOZ_NSFW_MAX_FILE_BYTES),
+    (True, constants.HELLOZ_NSFW_MAX_FILE_BYTES),
+    (0, 1),
+])
+def test_helloz_max_file_bytes_coercion(tmp_path, monkeypatch, caplog, value, expected):
+    path = tmp_path / 'app_config.json'
+    path.write_text(json.dumps({'helloz_nsfw_max_file_bytes': value}), encoding='utf-8')
+    monkeypatch.setattr(constants, '_config_path', lambda: str(path))
+    assert constants.get_helloz_nsfw_max_file_bytes() == expected
+    assert 'helloz_nsfw_max_file_bytes' in caplog.text
+
+
+def test_helloz_max_file_bytes_logs_non_object(tmp_path, monkeypatch, caplog):
+    path = tmp_path / 'app_config.json'
+    path.write_text('[]', encoding='utf-8')
+    monkeypatch.setattr(constants, '_config_path', lambda: str(path))
+    assert constants.get_helloz_nsfw_max_file_bytes() == constants.HELLOZ_NSFW_MAX_FILE_BYTES
+    assert 'not an object' in caplog.text

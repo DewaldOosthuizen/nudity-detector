@@ -231,6 +231,34 @@ def test_classify_video_two_frames_first_below_second_above(tmp_path):
     assert nudity_detected is True
 
 
+def test_classify_video_reports_oversize_skip_with_other_frame_score(tmp_path):
+    import json
+
+    from src.detectors import helloz_nsfw
+
+    video = tmp_path / 'video.mp4'
+    video.write_bytes(b'x')
+    large, small = tmp_path / 'large.jpg', tmp_path / 'small.jpg'
+    large.write_bytes(b'xx')
+    small.write_bytes(b'x')
+    session = _make_session()
+    with (
+        patch.object(helloz_nsfw, 'FrameExtractor') as extractor,
+        patch.object(helloz_nsfw, '_post_with_retry', return_value=_make_ok_response(0.2)) as post,
+        patch.object(helloz_nsfw.constants, 'get_helloz_nsfw_max_file_bytes', return_value=1) as limit,
+    ):
+        extractor.return_value.iter_frames.return_value = iter([str(large), str(small)])
+        helloz_nsfw.make_classify_video(set(), 0.6, 60.0, session)(str(video))
+        extractor.return_value.cleanup.assert_called_once()
+
+    post.assert_called_once()
+    limit.assert_called_once()
+    entry, = session.get_results()
+    frames = {row['frame']: row for row in json.loads(entry.detected_classes)}
+    assert frames['small.jpg']['unsafe_score'] == 0.2
+    assert '1-byte limit' in frames['large.jpg']['skipped']
+
+
 def test_classify_video_all_frames_fail_records_error_entry(tmp_path):
     """classify_video: all frames fail → ERROR entry recorded."""
     vid = tmp_path / 'bad.mp4'

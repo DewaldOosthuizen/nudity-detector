@@ -7,7 +7,7 @@ All persistent project documentation lives under this directory.
 | Document | Description |
 |----------|-------------|
 | [getting-started.md](getting-started.md) | Installation, prerequisites, running the app, supported formats, output, building |
-| [configuration.md](configuration.md) | Full `app_config.json` reference — all 19 keys, migration, validation |
+| [configuration.md](configuration.md) | Full `app_config.json` reference — all 20 keys, migration, validation |
 | [architecture.md](architecture.md) | Architecture overview — layers, modules, data flow, testing strategy |
 | [contributing.md](contributing.md) | Branch naming, commit style, PR process, coding standards |
 | [development.md](development.md) | Running checks, dependency management, codegraph workflow |
