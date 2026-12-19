@@ -38,7 +38,7 @@ flowchart TD
     I -- No --> K[Compute UTC CalVer tag\nYYYY.MM.DD or YYYY.MM.DD.N\ncheck uniqueness on origin]
     K --> L[Create and push generated tag]
     L --> M[Rename asset to\nNudityDetector-<generated-tag>-x86_64.AppImage]
-    M --> N[softprops/action-gh-release@v2\nCreate GitHub Release\nattach AppImage]
+    M --> N[softprops/action-gh-release@v3.0.4\nCreate GitHub Release\nattach AppImage]
     N --> O([GitHub Release published])
 
     style D fill:#7f1d1d,color:#fca5a5
