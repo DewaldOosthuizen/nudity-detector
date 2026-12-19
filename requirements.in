@@ -13,7 +13,7 @@ openpyxl>=3.1.5,<4
 # 13.0.0; the previous <13 upper bound blocked the patched release).
 Pillow>=13.0.0,<14
 requests>=2.34.2,<3
-Send2Trash>=2.1.0,<3
+Send2Trash>=2.2.0,<3
 darkdetect>=0.8.0,<1
 python-magic>=0.4.27,<1
 # Security fix: pin certifi to >= 2026.10.19 (first patched version for
