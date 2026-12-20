@@ -79,6 +79,7 @@ def make_classify_image(existing_files, threshold_value, threshold_percent, sess
             return
 
         try:
+            constants.ensure_helloz_nsfw_file_size(file_path)
             with open(file_path, 'rb') as image_file:
                 response = _post_with_retry(constants.get_helloz_nsfw_url(), files={'file': image_file}, timeout=constants.HELLOZ_NSFW_REQUEST_TIMEOUT)
 
@@ -117,13 +118,16 @@ def make_classify_video(existing_files, threshold_value, threshold_percent, sess
             temp_prefix=constants.FRAME_TEMP_DIR_PREFIX_CLI_HELLOZ_NSFW,
         )
         frame_error_count = 0
-        upload_url = constants.get_helloz_nsfw_url()
         try:
+            upload_url = constants.get_helloz_nsfw_url()
+            max_file_bytes = constants.get_helloz_nsfw_max_file_bytes()
             frame_scores = []
+            skipped_frames = []
             max_confidence = 0.0
 
             for frame_path in extractor.iter_frames(file_path):
                 try:
+                    constants.ensure_helloz_nsfw_file_size(frame_path, max_file_bytes)
                     with open(frame_path, 'rb') as image_file:
                         response = _post_with_retry(upload_url, files={'file': image_file}, timeout=constants.HELLOZ_NSFW_REQUEST_TIMEOUT)
                     if response.status_code != 200:
@@ -137,17 +141,22 @@ def make_classify_video(existing_files, threshold_value, threshold_percent, sess
                     frame_scores.append({'frame': os.path.basename(frame_path), 'unsafe_score': confidence_score})
                     if max_confidence >= threshold_value:
                         break
+                except constants.HellozUploadTooLarge as error:
+                    logger.warning('Skipped frame %s: %s', frame_path, error)
+                    skipped_frames.append({'frame': os.path.basename(frame_path), 'skipped': str(error)})
                 except Exception as frame_error:
                     logger.warning('Failed to classify frame %s: %s', frame_path, frame_error)
                     frame_error_count += 1
 
-            if frame_error_count > 0 and not frame_scores:
-                raise RuntimeError(f'All {frame_error_count} frame(s) failed classification')
+            failures = frame_error_count + len(skipped_frames)
+            if failures and not frame_scores:
+                detail = f'; {len(skipped_frames)} skipped over the {max_file_bytes}-byte upload limit' if skipped_frames else ''
+                raise RuntimeError(f'All {failures} frame(s) failed classification{detail}')
 
             handle_results(
                 file_path,
                 max_confidence >= threshold_value,
-                frame_scores,
+                frame_scores + skipped_frames,
                 session=session,
                 confidence_score=max_confidence,
                 media_type=constants.MEDIA_TYPE_VIDEO,

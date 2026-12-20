@@ -139,6 +139,7 @@ HELLOZ_NSFW_PORT = 6086
 HELLOZ_NSFW_API_ENDPOINT = '/api/upload_check'
 HELLOZ_NSFW_REQUEST_TIMEOUT = 30  # seconds
 HELLOZ_NSFW_HEALTH_CHECK_TIMEOUT = 5  # seconds
+HELLOZ_NSFW_MAX_FILE_BYTES = 20 * 1024 * 1024  # 20 MiB
 HELLOZ_NSFW_MAX_RETRIES = 3
 HELLOZ_NSFW_RETRY_BACKOFF = 1.0  # seconds; doubles on each attempt
 
@@ -149,6 +150,76 @@ _LOOPBACK_HOSTS = frozenset({'localhost', '127.0.0.1', '::1'})
 def _config_path():
     """Return the path to app_config.json relative to the current working directory."""
     return os.path.join(CONFIG_DIR, CONFIG_FILE_NAME)
+
+
+def _read_helloz_config():
+    """Read the shared Helloz config, logging and returning None on failure."""
+    path = _config_path()
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            cfg = json.load(f)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        logger.warning(
+            "app_config.json not found or invalid at %s; using built-in defaults",
+            path,
+        )
+        return None
+    if not isinstance(cfg, dict):
+        # Valid JSON of the wrong shape parses without error, so the try/except
+        # above does not catch it. Calling .get() on a list/str/None would raise
+        # AttributeError/TypeError out of the detection backend on every call —
+        # the opposite of "return defaults on error".
+        logger.warning(
+            "app_config.json at %s contains a JSON %s, not an object; using built-in defaults",
+            path, type(cfg).__name__,
+        )
+        return None
+    return cfg
+
+
+class HellozUploadTooLarge(ValueError):
+    """A local image or extracted frame exceeds the Helloz upload cap."""
+
+
+def get_helloz_nsfw_max_file_bytes():
+    """Return the configured maximum size for a Helloz upload, in bytes.
+
+    Missing or unreadable configuration uses the built-in default. Invalid values
+    are normalized through the same positive-integer policy as other numeric
+    settings.
+
+    Returns:
+        A positive maximum file size in bytes.
+    """
+    cfg = _read_helloz_config()
+    if cfg is None:
+        return HELLOZ_NSFW_MAX_FILE_BYTES
+    return normalize_positive_int(
+        cfg.get('helloz_nsfw_max_file_bytes'),
+        HELLOZ_NSFW_MAX_FILE_BYTES,
+        name='helloz_nsfw_max_file_bytes',
+        min_value=1,
+    )
+
+
+def ensure_helloz_nsfw_file_size(file_path, max_file_bytes=None):
+    """Reject a file that exceeds the configured Helloz upload limit.
+
+    Args:
+        file_path: Path to an image or extracted video frame before upload.
+        max_file_bytes: Optional limit already resolved for this scan.
+
+    Raises:
+        OSError: If the file size cannot be read.
+        HellozUploadTooLarge: If the file is larger than the configured maximum.
+    """
+    file_size = os.path.getsize(file_path)
+    if max_file_bytes is None:
+        max_file_bytes = get_helloz_nsfw_max_file_bytes()
+    if file_size > max_file_bytes:
+        raise HellozUploadTooLarge(
+            f'File size {file_size} bytes exceeds the {max_file_bytes}-byte limit'
+        )
 
 
 def _normalize_config_text(value, default, name):
@@ -210,25 +281,8 @@ def _load_helloz_config():
         Tuple of ``(host, port, endpoint, scheme)``, using the built-in defaults for
         any key that is absent or unusable.
     """
-    path = _config_path()
-    try:
-        with open(path, 'r') as f:
-            cfg = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        logger.warning(
-            "app_config.json not found or invalid at %s; using built-in defaults",
-            path,
-        )
-        return HELLOZ_NSFW_HOST, HELLOZ_NSFW_PORT, HELLOZ_NSFW_API_ENDPOINT, 'http'
-    if not isinstance(cfg, dict):
-        # Valid JSON of the wrong shape parses without error, so the try/except
-        # above does not catch it. Calling .get() on a list/str/None would raise
-        # AttributeError/TypeError out of the detection backend on every call —
-        # the opposite of "return defaults on error".
-        logger.warning(
-            "app_config.json at %s contains a JSON %s, not an object; using built-in defaults",
-            path, type(cfg).__name__,
-        )
+    cfg = _read_helloz_config()
+    if cfg is None:
         return HELLOZ_NSFW_HOST, HELLOZ_NSFW_PORT, HELLOZ_NSFW_API_ENDPOINT, 'http'
     host = _normalize_config_text(cfg.get('helloz_nsfw_host'), HELLOZ_NSFW_HOST, 'helloz_nsfw_host')
     port = normalize_positive_int(
@@ -413,6 +467,7 @@ CONFIG_DEFAULT_ALIGNMENT = {
     'detect_timeout_seconds': DETECT_TIMEOUT,
     'helloz_nsfw_request_timeout_seconds': HELLOZ_NSFW_REQUEST_TIMEOUT,
     'helloz_nsfw_health_check_timeout_seconds': HELLOZ_NSFW_HEALTH_CHECK_TIMEOUT,
+    'helloz_nsfw_max_file_bytes': HELLOZ_NSFW_MAX_FILE_BYTES,
 }
 
 

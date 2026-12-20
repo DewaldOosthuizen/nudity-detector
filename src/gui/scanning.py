@@ -259,8 +259,15 @@ class ScanningMixin:
     # Helloz NSFW classifiers
     # ------------------------------------------------------------------
 
-    def request_helloz_nsfw_score(self, image_path, requests_module, helloz_nsfw_url, request_timeout):
+    def request_helloz_nsfw_score(self, image_path, requests_module, helloz_nsfw_url, request_timeout, max_file_bytes=None):
+        """Return the response and score, or None on HTTP failure.
+
+        Uploads image_path with requests_module to the supplied or configured
+        URL using request_timeout and the optional pre-resolved max_file_bytes.
+        Raises on local size rejection, unreadable files, or request/parse errors.
+        """
         request_url = helloz_nsfw_url or constants.get_helloz_nsfw_url()
+        constants.ensure_helloz_nsfw_file_size(image_path, max_file_bytes)
         with open(image_path, 'rb') as image_file:
             response = requests_module.post(
                 request_url,
@@ -309,12 +316,20 @@ class ScanningMixin:
         try:
             frame_scores = []
             max_confidence = 0.0
-            successfully_classified = 0
+            skipped_frames = []
+            max_file_bytes = constants.get_helloz_nsfw_max_file_bytes()
             for frame_path in frame_paths:
                 if not self.is_processing:
                     break
                 try:
-                    scored_result = self.request_helloz_nsfw_score(frame_path, requests_module, helloz_nsfw_url, request_timeout)
+                    scored_result = self.request_helloz_nsfw_score(
+                        frame_path, requests_module, helloz_nsfw_url, request_timeout, max_file_bytes,
+                    )
+                except constants.HellozUploadTooLarge as error:
+                    name = os.path.basename(frame_path)
+                    skipped_frames.append({'frame': name, 'skipped': str(error)})
+                    GLib.idle_add(self.log_message, f'Skipped frame {name}: {error}', 'warning')
+                    continue
                 except Exception as error:
                     GLib.idle_add(self.log_message, f'Frame classification failed: {error}', 'error')
                     continue
@@ -323,17 +338,19 @@ class ScanningMixin:
                 _result, confidence_score = scored_result
                 frame_scores.append({'frame': os.path.basename(frame_path), 'unsafe_score': confidence_score})
                 max_confidence = max(max_confidence, confidence_score)
-                successfully_classified += 1
                 if max_confidence >= threshold_value:
                     break
-            if successfully_classified == 0:
-                record_error(file_path, 'No video frames were successfully classified', threshold_percent, session, model_name=constants.MODEL_HELLOZ_NSFW)
+            if not frame_scores:
+                message = 'No video frames were successfully classified'
+                if skipped_frames:
+                    message += f'; {len(skipped_frames)} skipped over the {max_file_bytes}-byte upload limit'
+                record_error(file_path, message, threshold_percent, session, model_name=constants.MODEL_HELLOZ_NSFW)
                 GLib.idle_add(self.log_message, f'Failed to classify {os.path.basename(file_path)}', 'error')
                 return
             handle_results(
                 file_path,
                 max_confidence >= threshold_value,
-                frame_scores,
+                frame_scores + skipped_frames,
                 session=session,
                 confidence_score=max_confidence,
                 media_type='video',
